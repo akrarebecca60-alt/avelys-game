@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Avélys</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #1a1a2e; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; font-family: 'Courier New', monospace; }
+  #title { color: #e8d5f5; font-size: 14px; letter-spacing: 4px; margin-bottom: 8px; text-transform: uppercase; }
+  canvas { image-rendering: pixelated; image-rendering: crisp-edges; border: 3px solid #6a4c93; box-shadow: 0 0 30px rgba(106,76,147,0.5); }
+  #controls { color: #888; font-size: 10px; margin-top: 6px; letter-spacing: 2px; }
+</style>
+</head>
+<body>
+<div id="title">✿ Avélys ✿</div>
+<canvas id="c"></canvas>
+<div id="controls">FLÈCHES = BOUGER &nbsp;|&nbsp; ESPACE = INTERAGIR &nbsp;|&nbsp; 1-4 = OUTILS</div>
+<script>
+// ─────────────────────────────────────────────
+//  SETUP
+// ─────────────────────────────────────────────
+const SCALE = 2;
+const CW = 680, CH = 480;
+const canvas = document.getElementById('c');
+canvas.width  = CW * SCALE;
+canvas.height = CH * SCALE;
+canvas.style.width  = CW + 'px';
+canvas.style.height = CH + 'px';
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+// virtual pixel helper  (draws a SCALE×SCALE block)
+function vp(x, y, col) {
+  ctx.fillStyle = col;
+  ctx.fillRect(Math.round(x) * SCALE, Math.round(y) * SCALE, SCALE, SCALE);
+}
+function rect(x, y, w, h, col) {
+  ctx.fillStyle = col;
+  ctx.fillRect(Math.round(x)*SCALE, Math.round(y)*SCALE, w*SCALE, h*SCALE);
+}
+function hline(x, y, w, col) { rect(x, y, w, 1, col); }
+function vline(x, y, h, col) { rect(x, y, 1, h, col); }
+
+// ─────────────────────────────────────────────
+//  PALETTE
+// ─────────────────────────────────────────────
+const C = {
+  grassBase  : '#B4E1B4',
+  grassDark  : '#A3D1A3',
+  grassDark2 : '#8FC98F',
+  flowerPink : '#FFB6C1',
+  flowerYel  : '#FFFAAA',
+  waterMain  : '#70D6D1',
+  waterDark  : '#4ABAB5',
+  waterEdge  : '#38A09B',
+  waterShine : '#AAEEE8',
+  waterWhite : '#E8FFFE',
+  wallPink   : '#FFD1DC',
+  wallPinkD  : '#F0B8C8',
+  wallPinkDD : '#D898A8',
+  roofLav    : '#B19CD9',
+  roofLavD   : '#9080C0',
+  roofLavL   : '#CDB8F0',
+  fenceW     : '#D2B48C',
+  fenceD     : '#B8946A',
+  fenceDD    : '#9A7850',
+  doorBrown  : '#C08050',
+  doorDark   : '#905830',
+  winBlue    : '#A0D8F0',
+  winDark    : '#6090B8',
+  winFrame   : '#D898A8',
+  pathSand   : '#E8D098',
+  pathSandD  : '#D4BC80',
+  floorLine  : '#C8A050',
+  floorBase  : '#E8C870',
+  floorDark  : '#D4A840',
+  bedFrame   : '#C8906A',
+  bedSheet1  : '#B8E0A8',
+  bedSheet2  : '#98C888',
+  bedPillow  : '#F8E8F0',
+  bedStripe  : '#E898B8',
+  deskTop    : '#C89858',
+  deskLeg    : '#A07040',
+  rugViolet  : '#9B7FD4',
+  rugVioletD : '#7A60B0',
+  rugVioletL : '#BBA8E8',
+  rugCenter  : '#E8D8FF',
+  wallBlack  : '#1a1a1a',
+  wallBlackB : '#2a2a2a',
+  intFloor1  : '#D4A840',
+  intFloor2  : '#E8C060',
+  intFloor3  : '#C09030',
+  intWall    : '#F8E8D0',
+  intWallD   : '#E8D0B0',
+  playerSkin : '#F0C898',
+  playerSkinD: '#D8A870',
+  playerHair : '#1A0A00',
+  playerHairH: '#2A1408',
+  playerDress: '#FF69B4',
+  playerDressD:'#E0508A',
+  playerDressL:'#FF90C8',
+  playerEye  : '#3A2000',
+  corgiO     : '#E89828',
+  corgiOD    : '#C87810',
+  corgiW     : '#F8F0D8',
+  corgiWD    : '#E0D0B0',
+  corgiN     : '#C05030',
+  corgiEye   : '#1A0800',
+  rockL      : '#C0C0D0',
+  rockM      : '#9898A8',
+  rockD      : '#686878',
+  rockS      : '#D8D8E8',
+  bushG      : '#48A858',
+  bushGD     : '#2A8038',
+  bushGL     : '#68C878',
+  bushBerry  : '#E03848',
+  bushBerryD : '#B82830',
+  plantG     : '#50B060',
+  plantGL    : '#78D080',
+  plantGD    : '#309040',
+  treeG      : '#3A9040',
+  treeGD     : '#286030',
+  treeGL     : '#58B058',
+  treeTrunk  : '#806040',
+  treeTrunkD : '#604820',
+  hudWhite   : 'rgba(255,255,255,0.88)',
+  hudBorder  : '#C0A8D8',
+  hudText    : '#444',
+  black      : '#000000',
+  shadow     : 'rgba(0,0,0,0.18)',
+};
+
+// ─────────────────────────────────────────────
+//  WORLD LAYOUT
+// ─────────────────────────────────────────────
+const WORLD_W = 440;  // left 2/3
+const DIVIDER = 10;
+const INT_X   = WORLD_W + DIVIDER;  // interior start x
+const INT_W   = CW - INT_X;        // ~230
+
+// ─────────────────────────────────────────────
+//  NOISE / DETERMINISTIC RANDOM
+// ─────────────────────────────────────────────
+function hash(x, y) {
+  let h = (x * 374761393 + y * 668265263) | 0;
+  h = (h ^ (h >>> 13)) | 0;
+  h = (Math.imul(h, 1274126177)) | 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+function rnd(x, y, mod) { return hash(x, y) % mod; }
+
+// ─────────────────────────────────────────────
+//  GRASS TILE  32×32
+// ─────────────────────────────────────────────
+function drawGrassTile(ox, oy, seed) {
+  rect(ox, oy, 32, 32, C.grassBase);
+  // dark grass blades
+  for (let i = 0; i < 28; i++) {
+    const gx = ox + rnd(seed+i, 0, 30);
+    const gy = oy + rnd(seed+i, 1, 30);
+    const t  = rnd(seed+i, 2, 4);
+    if (t === 0) {
+      vp(gx, gy, C.grassDark);
+      vp(gx, gy-1, C.grassDark2);
+    } else if (t === 1) {
+      vp(gx, gy, C.grassDark);
+      vp(gx+1, gy, C.grassDark2);
+    } else {
+      vp(gx, gy, C.grassDark);
+    }
+  }
+  // small flowers
+  for (let i = 0; i < 3; i++) {
+    const fx = ox + rnd(seed+i+100, 3, 28) + 2;
+    const fy = oy + rnd(seed+i+100, 4, 28) + 2;
+    const fc = rnd(seed+i, 5, 2) === 0 ? C.flowerPink : C.flowerYel;
+    vp(fx,   fy,   fc);
+    vp(fx+1, fy,   fc);
+    vp(fx,   fy+1, fc);
+    vp(fx+1, fy+1, '#FFFFFF');
+  }
+}
+
+// ─────────────────────────────────────────────
+//  DRAW FULL GRASS BACKGROUND
+// ─────────────────────────────────────────────
+function drawGrass() {
+  let s = 0;
+  for (let gy = 0; gy < CH; gy += 32) {
+    for (let gx = 0; gx < WORLD_W; gx += 32) {
+      drawGrassTile(gx, gy, s++);
+    }
+  }
+}
+
+// ─────────────────────────────────────────────
+//  PATH (sand strip leading to house door)
+// ─────────────────────────────────────────────
+function drawPath() {
+  // vertical path from door to bottom
+  for (let py = 190; py < CH; py++) {
+    for (let px2 = 174; px2 <= 206; px2++) {
+      const noise = rnd(px2, py, 6);
+      rect(px2, py, 1, 1, noise < 2 ? C.pathSandD : C.pathSand);
+    }
+  }
+  // horizontal path to left
+  for (let py = 270; py <= 300; py++) {
+    for (let px2 = 0; px2 < 175; px2++) {
+      const noise = rnd(px2, py, 5);
+      rect(px2, py, 1, 1, noise < 1 ? C.pathSandD : C.pathSand);
+    }
+  }
+}
+
+// ─────────────────────────────────────────────
+//  LAKE (organic shape)
+// ─────────────────────────────────────────────
+const LAKE_CX = 110, LAKE_CY = 340;
+// shape defined by angle→radius function
+function lakeR(angle) {
+  const a = angle;
+  return 80
+    + 18 * Math.sin(a * 2.0 + 0.3)
+    + 12 * Math.cos(a * 3.1 + 1.0)
+    +  8 * Math.sin(a * 1.4 + 2.2)
+    +  5 * Math.cos(a * 4.0 + 0.7);
+}
+function inLake(px2, py) {
+  const dx = px2 - LAKE_CX, dy = py - LAKE_CY;
+  const angle = Math.atan2(dy, dx);
+  const dist  = Math.sqrt(dx*dx + dy*dy);
+  return dist < lakeR(angle) - 2;
+}
+function onLakeEdge(px2, py) {
+  const dx = px2 - LAKE_CX, dy = py - LAKE_CY;
+  const angle = Math.atan2(dy, dx);
+  const dist  = Math.sqrt(dx*dx + dy*dy);
+  const r = lakeR(angle);
+  return dist >= r - 4 && dist <= r + 1;
+}
+
+let lakePixels = []; // for collision
+function drawLake(tick) {
+  lakePixels = [];
+  for (let py = LAKE_CY - 120; py <= LAKE_CY + 120; py++) {
+    for (let px2 = LAKE_CX - 120; px2 <= LAKE_CX + 120; px2++) {
+      if (px2 < 0 || px2 >= WORLD_W) continue;
+      if (onLakeEdge(px2, py)) {
+        const depth = rnd(px2, py, 3);
+        const col = depth === 0 ? C.waterEdge : depth === 1 ? C.waterDark : C.waterMain;
+        rect(px2, py, 1, 1, col);
+        lakePixels.push([px2, py]);
+      } else if (inLake(px2, py)) {
+        // base water
+        const noise = rnd(px2, py, 8);
+        let col = noise < 2 ? C.waterDark : noise < 5 ? C.waterMain : C.waterShine;
+        rect(px2, py, 1, 1, col);
+        lakePixels.push([px2, py]);
+        // animated shimmer lines
+        const shimRow = (py + tick) % 18;
+        if (shimRow === 0 || shimRow === 1) {
+          const shimX = rnd(px2, py + Math.floor(tick/18)*18, 4);
+          if (shimX < 2) rect(px2, py, 1, 1, C.waterWhite);
+        }
+        // sparkle stars
+        const sparkSeed = rnd(px2 * 3, py * 7 + Math.floor(tick/22), 60);
+        if (sparkSeed === 0) {
+          rect(px2,   py,   1, 1, '#FFFFFF');
+          rect(px2+1, py,   1, 1, C.waterWhite);
+          rect(px2,   py+1, 1, 1, C.waterWhite);
+        }
+      }
+    }
+  }
+}
+
+// ─────────────────────────────────────────────
+//  FENCE
+// ─────────────────────────────────────────────
+function drawFence() {
+  // horizontal rails  y=195 and y=213
+  for (let fx = 50; fx <= 290; fx++) {
+    rect(fx, 195, 1, 3, C.fenceD);
+    rect(fx, 213, 1, 3, C.fenceD);
+    rect(fx, 195, 1, 1, C.fenceW);
+    rect(fx, 213, 1, 1, C.fenceW);
+  }
+  // pickets every 12px
+  for (let fx = 50; fx <= 290; fx += 12) {
+    rect(fx,   185, 5, 35, C.fenceD);
+    rect(fx+1, 184, 3, 2,  C.fenceW);
+    rect(fx,   185, 1, 35, C.fenceDD);
+    rect(fx+1, 185, 3, 35, C.fenceW);
+    rect(fx+4, 185, 1, 35, C.fenceD);
+    vp(fx+2, 184, C.fenceW);
+  }
+  // right side vertical fence
+  for (let fy = 185; fy <= 340; fy += 12) {
+    rect(290, fy,   5, 11, C.fenceD);
+    rect(291, fy,   3, 11, C.fenceW);
+    rect(290, fy,   1, 11, C.fenceDD);
+    rect(294, fy,   1, 11, C.fenceD);
+  }
+  for (let fy = 185; fy <= 340; fy++) {
+    rect(290, fy, 1, 1, C.fenceDD);
+    rect(292, fy, 1, 1, C.fenceW);
+  }
+}
+
+// ─────────────────────────────────────────────
+//  HOUSE  (3/4 perspective)
+// ─────────────────────────────────────────────
+const HOUSE_X = 80, HOUSE_Y = 30;
+const HOUSE_W = 220, HOUSE_H = 170;
+
+function drawHouse() {
+  // ── side wall (3/4 left)
+  rect(HOUSE_X - 22, HOUSE_Y + 24, 22, HOUSE_H - 10, C.wallPinkDD);
+  for (let sy = HOUSE_Y + 24; sy < HOUSE_Y + HOUSE_H + 14; sy += 8) {
+    hline(HOUSE_X - 22, sy, 22, C.wallPinkD);
+  }
+
+  // ── front wall
+  rect(HOUSE_X, HOUSE_Y + 20, HOUSE_W, HOUSE_H, C.wallPink);
+  // wall shading lines
+  for (let wy = HOUSE_Y + 20; wy < HOUSE_Y + 20 + HOUSE_H; wy += 10) {
+    hline(HOUSE_X, wy, HOUSE_W, C.wallPinkD);
+  }
+  // right edge shadow
+  for (let wy = HOUSE_Y + 20; wy < HOUSE_Y + 20 + HOUSE_H; wy++) {
+    vp(HOUSE_X + HOUSE_W - 1, wy, C.wallPinkDD);
+    vp(HOUSE_X + HOUSE_W - 2, wy, C.wallPinkD);
+  }
+
+  // ── roof (3/4 perspective)
+  // side roof (parallelogram)
+  for (let ry = 0; ry < 30; ry++) {
+    const rx_start = HOUSE_X - 22 - ry;
+    const rx_end   = HOUSE_X - ry;
+    hline(rx_start, HOUSE_Y + ry - 4, rx_end - rx_start, C.roofLavD);
+    vp(rx_start, HOUSE_Y + ry - 4, C.roofLavD);
+  }
+  // front roof tiles
+  const ROOF_H = 36;
+  for (let ry = 0; ry < ROOF_H; ry++) {
+    const rCol = (ry % 6 < 2) ? C.roofLavD : (ry % 6 < 4 ? C.roofLav : C.roofLavL);
+    hline(HOUSE_X - ry, HOUSE_Y + ry, HOUSE_W + ry * 0.5 + 2, rCol);
+  }
+  // tile separation lines
+  for (let ry = 0; ry < ROOF_H; ry += 6) {
+    hline(HOUSE_X - ry, HOUSE_Y + ry, HOUSE_W + ry * 0.5 + 2, C.roofLavD);
+  }
+  for (let tx2 = HOUSE_X; tx2 < HOUSE_X + HOUSE_W; tx2 += 16) {
+    for (let ry = 0; ry < ROOF_H; ry++) {
+      vp(tx2 + ry * 0.3, HOUSE_Y + ry, C.roofLavD);
+    }
+  }
+  // roof ridge
+  hline(HOUSE_X - ROOF_H, HOUSE_Y + ROOF_H - 1, HOUSE_W + 20, C.roofLavL);
+  hline(HOUSE_X - ROOF_H, HOUSE_Y + ROOF_H,     HOUSE_W + 20, C.roofLavD);
+
+  // ── windows  (2 windows)
+  drawWindow(HOUSE_X + 18, HOUSE_Y + 60, 40, 36);
+  drawWindow(HOUSE_X + 140, HOUSE_Y + 60, 40, 36);
+
+  // ── door
+  drawDoor(HOUSE_X + HOUSE_W/2 - 22, HOUSE_Y + 110);
+
+  // ── bottom shadow line
+  hline(HOUSE_X - 1, HOUSE_Y + 20 + HOUSE_H, HOUSE_W + 2, C.wallPinkDD);
+  hline(HOUSE_X - 1, HOUSE_Y + 20 + HOUSE_H + 1, HOUSE_W + 2, 'rgba(0,0,0,0.12)');
+}
+
+function drawWindow(wx, wy, ww, wh) {
+  rect(wx - 2, wy - 2, ww + 4, wh + 4, C.winFrame);
+  rect(wx,     wy,     ww,     wh,     C.winBlue);
+  // glass texture
+  for (let i = 0; i < wh; i++) {
+    hline(wx, wy + i, ww, i % 4 === 0 ? C.winDark : (i % 4 === 2 ? '#C8EEFF' : C.winBlue));
+  }
+  // cross frame
+  vline(wx + ww/2, wy, wh, C.winFrame);
+  hline(wx, wy + wh/2, ww, C.winFrame);
+  // shine
+  rect(wx + 2, wy + 2, 5, 4, 'rgba(255,255,255,0.45)');
+}
+
+function drawDoor(dx, dy) {
+  rect(dx, dy, 42, 55, C.doorBrown);
+  // panels
+  rect(dx + 3,  dy + 4,  16, 18, C.doorDark);
+  rect(dx + 23, dy + 4,  16, 18, C.doorDark);
+  rect(dx + 3,  dy + 27, 36, 24, C.doorDark);
+  // highlights
+  hline(dx + 3, dy + 4,  16, '#E09860');
+  hline(dx + 23, dy + 4, 16, '#E09860');
+  // knob
+  rect(dx + 30, dy + 34, 5, 5, '#E8C000');
+  vp(dx + 32, dy + 35, '#FFF098');
+  // door frame
+  rect(dx - 3, dy - 2, 48, 4, C.wallPinkDD);
+  rect(dx - 3, dy, 3, 57, C.wallPinkDD);
+  rect(dx + 42, dy, 3, 57, C.wallPinkDD);
+  // step
+  rect(dx - 4, dy + 55, 50, 5, C.pathSand);
+  hline(dx - 4, dy + 55, 50, C.pathSandD);
+}
+
+// ─────────────────────────────────────────────
+//  INTERIOR (right 1/3)
+// ─────────────────────────────────────────────
+function drawInterior() {
+  // wall
+  rect(INT_X, 0, INT_W, CH, C.intWall);
+  // wall detail lines
+  for (let wy = 0; wy < CH; wy += 32) {
+    hline(INT_X, wy, INT_W, C.intWallD);
+  }
+  for (let wx2 = INT_X; wx2 < CW; wx2 += 48) {
+    vline(wx2, 0, CH * 0.45, C.intWallD);
+  }
+
+  // parquet floor (lower 55%)
+  const FLOOR_Y = Math.floor(CH * 0.45);
+  for (let fy = FLOOR_Y; fy < CH; fy++) {
+    const even = Math.floor((fy - FLOOR_Y) / 8) % 2;
+    const col  = even === 0 ? C.intFloor1 : C.intFloor2;
+    hline(INT_X, fy, INT_W, col);
+    if ((fy - FLOOR_Y) % 8 === 0) hline(INT_X, fy, INT_W, C.intFloor3);
+    // plank joints
+    for (let fx = INT_X; fx < CW; fx += 48) {
+      const offset = even * 24;
+      vp(fx + offset, fy, C.intFloor3);
+    }
+  }
+  // floor/wall join
+  hline(INT_X, FLOOR_Y - 1, INT_W, C.intFloor3);
+  hline(INT_X, FLOOR_Y - 2, INT_W, C.intWallD);
+  hline(INT_X, FLOOR_Y,     INT_W, C.intFloor3);
+
+  // skirting board
+  rect(INT_X, FLOOR_Y - 6, INT_W, 6, C.deskLeg);
+  hline(INT_X, FLOOR_Y - 6, INT_W, '#E0C080');
+
+  // ── BED
+  const BX = INT_X + 20, BY = 18;
+  drawBed(BX, BY);
+
+  // ── DESK
+  const DX = INT_X + 130, DY = FLOOR_Y - 50;
+  drawDesk(DX, DY);
+
+  // ── RUG
+  drawRug(INT_X + 60, FLOOR_Y + 30, 100, 60);
+
+  // ── SMALL CHEST
+  drawChest(INT_X + 14, FLOOR_Y + 10);
+
+  // window on interior wall
+  drawWindow(INT_X + 80, 28, 50, 40);
+}
+
+function drawBed(bx, by) {
+  // headboard
+  rect(bx, by, 90, 14, C.bedFrame);
+  hline(bx, by, 90, '#E0A880');
+  for (let i = 0; i < 90; i += 14) { vline(bx + i, by, 14, C.deskLeg); }
+  // mattress base
+  rect(bx, by + 14, 90, 55, C.bedFrame);
+  hline(bx, by + 14, 90, '#E0A880');
+  // sheets with stripes
+  for (let sy = by + 20; sy < by + 65; sy++) {
+    const strip = Math.floor((sy - by - 20) / 6) % 3;
+    const col = strip === 0 ? C.bedSheet1 : strip === 1 ? C.bedStripe : C.bedSheet2;
+    hline(bx + 3, sy, 84, col);
+  }
+  // pillow
+  rect(bx + 5, by + 16, 80, 14, C.bedPillow);
+  hline(bx + 5, by + 16, 80, '#FFFFFF');
+  rect(bx + 7, by + 17, 76, 2, 'rgba(200,160,180,0.4)');
+  // legs
+  rect(bx,      by + 69, 6, 8, C.deskLeg);
+  rect(bx + 84, by + 69, 6, 8, C.deskLeg);
+  // shadow
+  hline(bx, by + 77, 90, 'rgba(0,0,0,0.12)');
+}
+
+function drawDesk(dx, dy) {
+  // legs
+  rect(dx,      dy + 22, 5, 22, C.deskLeg);
+  rect(dx + 55, dy + 22, 5, 22, C.deskLeg);
+  // tabletop
+  rect(dx - 2, dy + 18, 64, 8, C.deskLeg);
+  rect(dx - 2, dy + 18, 64, 2, '#E8C080');
+  rect(dx - 2, dy + 20, 64, 6, C.deskTop);
+  // items on desk: tiny book pile
+  rect(dx + 6,  dy + 10, 14, 9, '#D07060');
+  rect(dx + 7,  dy + 8,  14, 9, '#E08070');
+  rect(dx + 8,  dy + 6,  14, 9, '#9060A0');
+  hline(dx + 6,  dy + 10, 14, '#E89080');
+  hline(dx + 7,  dy + 8,  14, '#F0A090');
+  hline(dx + 8,  dy + 6,  14, '#B080C0');
+  // small plant
+  rect(dx + 42, dy + 5,  8, 13, '#5A9A3A');
+  rect(dx + 39, dy + 10, 14, 5, '#4A8A2A');
+  rect(dx + 40, dy + 16, 10, 6, '#8B6040');
+  hline(dx + 40, dy + 16, 10, '#A07050');
+  // food items on desk
+  drawFood(dx + 25, dy - 2);
+}
+
+function drawFood(fx, fy) {
+  // sandwich
+  rect(fx, fy + 6, 12, 6, '#E0A060');
+  rect(fx + 1, fy + 4, 10, 2, '#C88040');
+  rect(fx + 2, fy + 3, 8, 1, '#A06030');
+  rect(fx + 2, fy + 8, 8, 1, '#A06030');
+  vp(fx + 4, fy + 6, '#FFFFFF');
+  vp(fx + 6, fy + 8, '#FFFFFF');
+  // apple
+  rect(fx + 16, fy + 4, 8, 8, '#D03828');
+  vp(fx + 18, fy + 3, '#E04838');
+  vp(fx + 17, fy + 2, '#E04838');
+  rect(fx + 17, fy + 2, 4, 1, '#8B2818');
+  vp(fx + 19, fy + 4, '#8B2818');
+  // bread roll
+  rect(fx + 8, fy + 10, 6, 5, '#E8C080');
+  rect(fx + 7, fy + 11, 2, 3, '#D0A060');
+  rect(fx + 12, fy + 11, 2, 3, '#D0A060');
+  vp(fx + 9, fy + 9, '#F0D090');
+}
+
+function drawRug(rx, ry, rw, rh) {
+  // outer ring
+  for (let y = ry; y < ry + rh; y++) {
+    for (let x = rx; x < rx + rw; x++) {
+      const dx2 = x - (rx + rw/2), dy2 = y - (ry + rh/2);
+      const d = Math.sqrt((dx2/(rw*0.5))*(dx2/(rw*0.5)) + (dy2/(rh*0.5))*(dy2/(rh*0.5)));
+      if (d > 1) continue;
+      let col;
+      if      (d > 0.85) col = C.rugVioletD;
+      else if (d > 0.70) col = C.rugViolet;
+      else if (d > 0.55) col = C.rugVioletL;
+      else if (d > 0.35) col = C.rugViolet;
+      else               col = C.rugCenter;
+      rect(x, y, 1, 1, col);
+    }
+  }
+  // pattern dots
+  for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+    const px2 = Math.round(rx + rw/2 + Math.cos(a) * rw * 0.3);
+    const py2  = Math.round(ry + rh/2 + Math.sin(a) * rh * 0.3);
+    rect(px2 - 1, py2 - 1, 3, 3, C.rugVioletD);
+    vp(px2, py2, '#FFFFFF');
+  }
+}
+
+function drawChest(cx2, cy) {
+  rect(cx2, cy + 6, 28, 22, C.doorBrown);
+  rect(cx2, cy,     28,  8, C.doorDark);
+  hline(cx2, cy, 28, '#C88060');
+  rect(cx2 + 11, cy + 3, 6, 7, '#E0C000');
+  vp(cx2 + 13, cy + 5, '#FFFAAA');
+  hline(cx2, cy + 6, 28, '#000');
+}
+
+// ─────────────────────────────────────────────
+//  DIVIDER WALL
+// ─────────────────────────────────────────────
+function drawDivider() {
+  rect(WORLD_W, 0, DIVIDER, CH, C.wallBlack);
+  vline(WORLD_W,             0, CH, '#000000');
+  vline(WORLD_W + DIVIDER - 1, 0, CH, '#000000');
+  for (let dy = 0; dy < CH; dy += 4) {
+    vp(WORLD_W + 2, dy, C.wallBlackB);
+    vp(WORLD_W + 7, dy, C.wallBlackB);
+  }
+}
+
+// ─────────────────────────────────────────────
+//  OBJECTS (rocks, bushes, plants, trees)
+// ─────────────────────────────────────────────
+const OBJECTS = [
+  { t:'rock',  x:46,  y:310 },
+  { t:'rock',  x:70,  y:295 },
+  { t:'rock',  x:55,  y:330 },
+  { t:'rock',  x:340, y:380 },
+  { t:'rock',  x:360, y:400 },
+  { t:'bush',  x:320, y:210 },
+  { t:'bush',  x:55,  y:195 },
+  { t:'bush',  x:380, y:155 },
+  { t:'plant', x:310, y:360 },
+  { t:'plant', x:330, y:390 },
+  { t:'plant', x:300, y:400 },
+  { t:'plant', x:350, y:370 },
+  { t:'plant', x:290, y:380 },
+  { t:'tree',  x:360, y:40  },
+  { t:'tree',  x:20,  y:60  },
+  { t:'tree',  x:380, y:430 },
+];
+let objActive = OBJECTS.map(() => true);
+
+function drawRock(rx, ry) {
+  rect(rx,     ry+4,  20, 12, C.rockD);
+  rect(rx+1,   ry+2,  18, 12, C.rockM);
+  rect(rx+2,   ry,    16, 10, C.rockL);
+  rect(rx+3,   ry+1,   6,  4, C.rockS);
+  rect(rx+14,  ry+3,   3,  2, C.rockS);
+  hline(rx+2,  ry+14, 16, 'rgba(0,0,0,0.18)');
+  vline(rx,    ry+4,  12, C.rockD);
+  vline(rx+19, ry+4,  12, C.rockD);
+}
+
+function drawBush(bx, by) {
+  rect(bx+2, by+12, 22, 10, C.bushGD);
+  rect(bx,   by+6,  26, 10, C.bushG);
+  rect(bx+2, by+2,  22,  8, C.bushGL);
+  rect(bx+6, by,    14,  6, C.bushGL);
+  // berries
+  [[4,8],[12,5],[20,9],[8,12],[17,12]].forEach(([dx2,dy2]) => {
+    rect(bx+dx2, by+dy2, 3, 3, C.bushBerry);
+    vp(bx+dx2, by+dy2, C.bushBerryD);
+    vp(bx+dx2+1, by+dy2, '#FF8090');
+  });
+  hline(bx+1, by+22, 24, 'rgba(0,0,0,0.15)');
+}
+
+function drawPlant(px2, py) {
+  vline(px2+4, py+4, 12, C.plantGD);
+  rect(px2, py+5, 8, 4, C.plantG);
+  rect(px2+5, py+2, 7, 4, C.plantGL);
+  vp(px2+8, py+1, C.plantGL);
+  vp(px2+4, py, C.plantGL);
+  rect(px2+1, py+9, 6, 3, C.plantGD);
+  hline(px2, py+13, 10, 'rgba(0,0,0,0.12)');
+}
+
+function drawTree(tx2, ty) {
+  rect(tx2+8,  ty+28, 10, 20, C.treeTrunk);
+  rect(tx2+10, ty+28, 6,  20, C.treeTrunkD);
+  rect(tx2,    ty+16, 26, 16, C.treeGD);
+  rect(tx2+2,  ty+8,  22, 14, C.treeG);
+  rect(tx2+6,  ty+2,  14, 10, C.treeGL);
+  rect(tx2+8,  ty,    10,  6, C.treeGL);
+  vp(tx2+12, ty, C.treeGL);
+  hline(tx2+1, ty+48, 24, 'rgba(0,0,0,0.15)');
+}
+
+function drawObjects() {
+  OBJECTS.forEach((o, i) => {
+    if (!objActive[i]) return;
+    if (o.t === 'rock')  drawRock (o.x, o.y);
+    if (o.t === 'bush')  drawBush (o.x, o.y);
+    if (o.t === 'plant') drawPlant(o.x, o.y);
+    if (o.t === 'tree')  drawTree (o.x, o.y);
+  });
+}
+
+// ─────────────────────────────────────────────
+//  CORGI SPRITE  24×20
+// ─────────────────────────────────────────────
+function drawCorgi(cx2, cy, dir, anim) {
+  const bob = Math.round(Math.sin(anim * 0.15) * 1);
+  const y = cy + bob;
+  const flip = dir < 0;
+  function cp(dx2, dy2, col) {
+    vp(flip ? cx2 + 23 - dx2 : cx2 + dx2, y + dy2, col);
+  }
+  function cr(dx2, dy2, w, h, col) {
+    for (let iy = 0; iy < h; iy++)
+      for (let ix = 0; ix < w; ix++)
+        cp(dx2 + (flip ? w-1-ix : ix), dy2 + iy, col);
+  }
+  // body
+  cr(2, 6, 18, 10, C.corgiO);
+  cr(3, 5, 16,  2, C.corgiO);
+  // chest / belly lighter
+  cr(4, 8, 10, 6, C.corgiY);
+  // head
+  cr(14, 2, 10, 10, C.corgiO);
+  cr(15, 1,  8,  2, C.corgiY);
+  cr(16, 0,  6,  2, C.corgiY);
+  // ears
+  cr(14, 0, 3, 4, C.corgiO);
+  cr(21, 0, 3, 4, C.corgiO);
+  cr(14, 0, 2, 2, C.corgiOD);
+  cr(22, 0, 2, 2, C.corgiOD);
+  // snout
+  cr(20, 5, 5, 4, C.corgiW);
+  cp(24, 7, C.corgiN);
+  cp(23, 6, C.corgiN);
+  // eye
+  cp(18, 3, C.corgiEye);
+  cp(17, 3, C.corgiEye);
+  cp(18, 2, '#FFFFFF');
+  // nose
+  cr(22, 8, 3, 2, C.corgiN);
+  // legs (animated)
+  const legAnim = Math.round(Math.sin(anim * 0.3) * 2);
+  cr(3,  16, 4, 4 + legAnim, C.corgiO);
+  cr(9,  16, 4, 4 - legAnim, C.corgiO);
+  cr(15, 16, 4, 4 + legAnim, C.corgiW);
+  cr(19, 16, 4, 4 - legAnim, C.corgiW);
+  // tail
+  cr(0, 4, 3, 4, C.corgiW);
+  cp(0, 3, C.corgiO);
+  cp(1, 2, C.corgiO);
+  // shadow
+  hline(cx2 + 2, y + 20, 20, 'rgba(0,0,0,0.12)');
+}
+
+// ─────────────────────────────────────────────
+//  PLAYER SPRITE  32×48  (afro + pink coat)
+// ─────────────────────────────────────────────
+function drawPlayer(px2, py, dir, anim, isMoving) {
+  const bob = isMoving ? Math.round(Math.sin(anim * 0.2) * 1.5) : 0;
+  const y = py + bob;
+  const flip = dir < 0;
+  function pp(dx2, dy2, col) {
+    vp(flip ? px2 + 31 - dx2 : px2 + dx2, y + dy2, col);
+  }
+  function pr(dx2, dy2, w, h, col) {
+    for (let iy = 0; iy < h; iy++)
+      for (let ix = 0; ix < w; ix++)
+        pp(dx2 + (flip ? w-1-ix : ix), dy2 + iy, col);
+  }
+
+  // ── HAIR (voluminous afro)
+  const hairPixels = [
+    [6,0],[7,0],[8,0],[9,0],[10,0],[11,0],[12,0],[13,0],[14,0],[15,0],[16,0],[17,0],[18,0],[19,0],[20,0],[21,0],[22,0],[23,0],[24,0],[25,0],
+    [4,1],[5,1],[6,1],[7,1],[8,1],[9,1],[10,1],[11,1],[12,1],[13,1],[14,1],[15,1],[16,1],[17,1],[18,1],[19,1],[20,1],[21,1],[22,1],[23,1],[24,1],[25,1],[26,1],[27,1],
+    [3,2],[4,2],[5,2],[26,2],[27,2],[28,2],
+    [2,3],[3,3],[4,3],[27,3],[28,3],[29,3],
+    [2,4],[3,4],[28,4],[29,4],[30,4],
+    [1,5],[2,5],[29,5],[30,5],
+    [1,6],[2,6],[30,6],
+    [1,7],[2,7],[30,7],
+    [1,8],[2,8],[30,8],
+    [1,9],[2,9],[30,9],
+    [1,10],[2,10],[3,10],[29,10],[30,10],
+    [2,11],[3,11],[4,11],[28,11],[29,11],
+    [2,12],[3,12],[28,12],[29,12],
+    [2,13],[3,13],[28,13],[29,13],
+    [3,14],[4,14],[27,14],[28,14],
+    [4,15],[27,15],
+  ];
+  hairPixels.forEach(([hx, hy]) => {
+    const shade = rnd(hx, hy, 4);
+    pp(hx, hy, shade === 0 ? C.playerHairH : C.playerHair);
+  });
+  // hair fill top
+  for (let hy = 0; hy <= 1; hy++)
+    for (let hx = 6; hx <= 26; hx++)
+      pp(hx, hy, C.playerHair);
+  for (let hy = 2; hy <= 15; hy++)
+    for (let hx = 4; hx <= 28; hx++) {
+      const l = hy < 4 ? hy - 2 : 2;
+      if (hx >= 4 + l && hx <= 28 - l) pp(hx, hy, C.playerHair);
+    }
+
+  // ── FACE
+  pr(9, 14, 14, 11, C.playerSkin);
+  pr(10, 13, 12, 2,  C.playerSkin);
+  // eyes
+  pp(11, 17, C.playerEye); pp(12, 17, C.playerEye);
+  pp(19, 17, C.playerEye); pp(20, 17, C.playerEye);
+  pp(11, 16, '#FFFFFF'); pp(20, 16, '#FFFFFF');
+  pp(12, 18, C.playerSkinD);
+  // nose
+  pp(15, 20, C.playerSkinD); pp(16, 20, C.playerSkinD);
+  // mouth
+  pp(13, 22, C.playerSkinD); pp(14, 22, '#B06070');
+  pp(15, 23, '#C07080'); pp(16, 23, '#C07080');
+  pp(17, 22, '#B06070'); pp(18, 22, C.playerSkinD);
+  // cheeks
+  pp(10, 21, 'rgba(255,150,150,0.4)');
+  pp(21, 21, 'rgba(255,150,150,0.4)');
+  // chin/neck
+  pr(12, 24, 8, 4, C.playerSkin);
+  pr(13, 27, 6, 3, C.playerSkinD);
+
+  // ── COAT (long pink coat)
+  // shoulders
+  pr(6,  26, 20, 4, C.playerDressL);
+  // upper body
+  pr(8,  28, 16, 8, C.playerDress);
+  pr(9,  29, 14, 7, C.playerDress);
+  // coat lapels / detail
+  pr(12, 28, 4, 6, C.playerDressD);
+  pr(14, 28, 4, 6, C.playerDressD);
+  // collar
+  pr(11, 26, 10, 3, C.playerDressD);
+  pr(13, 25, 6, 2, C.playerDressL);
+  // coat body / skirt flare
+  pr(7,  36, 18, 10, C.playerDress);
+  pr(6,  44, 20, 4,  C.playerDress);
+  pr(5,  44, 22, 2,  C.playerDressD);
+  // coat hem detail
+  for (let hx = 5; hx < 27; hx++) {
+    pp(hx, 46, (hx % 2 === 0) ? C.playerDress : C.playerDressD);
+    pp(hx, 47, C.playerDressD);
+  }
+
+  // ── ARMS (animated swing)
+  const armSwing = isMoving ? Math.round(Math.sin(anim * 0.2) * 4) : 0;
+  pr(3, 28 + armSwing, 6, 14, C.playerDress);
+  pr(4, 29 + armSwing, 4, 12, C.playerDressD);
+  pr(3, 40 + armSwing, 5,  4, C.playerSkin);
+  pr(23, 28 - armSwing, 6, 14, C.playerDress);
+  pr(24, 29 - armSwing, 4, 12, C.playerDressD);
+  pr(23, 40 - armSwing, 5,  4, C.playerSkin);
+
+  // ── SHOES
+  pr(9,  46, 6, 4, '#5A3A20');
+  pr(17, 46, 6, 4, '#5A3A20');
+  pr(9,  48, 6, 2, '#3A2010');
+  pr(17, 48, 6, 2, '#3A2010');
+
+  // shadow
+  hline(px2 + 8, y + 50, 16, 'rgba(0,0,0,0.14)');
+}
+
+// ─────────────────────────────────────────────
+//  HUD
+// ─────────────────────────────────────────────
+let inv2 = { w: 5, m: 12, b: 8, h: 4 };
+
+function drawHUD() {
+  // ── INVENTORY bubble (top right of world)
+  const hudX = WORLD_W - 200, hudY = 8;
+  roundRect(hudX, hudY, 192, 52, 8, C.hudWhite, C.hudBorder);
+  // title
+  drawPixelText('Inventaire :', hudX + 8, hudY + 8, '#6A4C93');
+  // items row
+  const items = [
+    { label: 'Bois',     val: inv2.w, icon: 'wood'   },
+    { label: 'Min.',     val: inv2.m, icon: 'mineral' },
+    { label: 'Baies',   val: inv2.b, icon: 'berry'  },
+    { label: 'Herbes',  val: inv2.h, icon: 'herb'   },
+  ];
+  items.forEach((it, i) => {
+    const ix = hudX + 8 + i * 46;
+    const iy = hudY + 24;
+    roundRect(ix, iy, 42, 22, 4, 'rgba(240,230,255,0.9)', C.hudBorder);
+    drawInventoryIcon(ix + 3, iy + 5, it.icon);
+    drawPixelText(it.val+'', ix + 18, iy + 7, '#333');
+    drawPixelText(it.label, ix + 2, iy + 14, '#888');
+  });
+
+  // ── TOOL BAR (bottom right)
+  const tools = [
+    { name:'Pioche', icon:'pickaxe' },
+    { name:'Loupe',  icon:'magnify' },
+    { name:'Panier', icon:'basket'  },
+    { name:'Livre',  icon:'book'    },
+  ];
+  tools.forEach((t, i) => {
+    const tx2 = WORLD_W - 216 + i * 54;
+    const ty  = CH - 66;
+    const active = (i === currentTool);
+    roundRect(tx2, ty, 50, 58, 6,
+      active ? 'rgba(200,180,255,0.95)' : C.hudWhite,
+      active ? '#8060C0' : C.hudBorder);
+    if (active) {
+      roundRect(tx2+1, ty+1, 48, 56, 5, 'rgba(160,120,220,0.18)', 'transparent');
+    }
+    drawToolIcon(tx2 + 12, ty + 8, t.icon, active);
+    drawPixelText(t.name, tx2 + 4, ty + 44, active ? '#5030A0' : '#555');
+  });
+
+  // ── NOTIFICATION
+  if (notifAlpha > 0) {
+    const na = Math.min(1, notifAlpha);
+    ctx.globalAlpha = na;
+    const nw = notifMsg.length * 6 + 20;
+    roundRect(WORLD_W/2 - nw/2, CH - 90, nw, 22, 5, 'rgba(255,255,255,0.95)', C.hudBorder);
+    drawPixelText(notifMsg, WORLD_W/2 - nw/2 + 10, CH - 83, '#5030A0');
+    ctx.globalAlpha = 1;
+  }
+}
+
+function roundRect(x, y, w, h, r, fill, stroke) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x * SCALE, y * SCALE, w * SCALE, h * SCALE, r * SCALE);
+  if (fill && fill !== 'transparent') { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke && stroke !== 'transparent') { ctx.strokeStyle = stroke; ctx.lineWidth = SCALE; ctx.stroke(); }
+  ctx.restore();
+}
+
+// Tiny 5×5 pixel font
+const PIXEL_FONT = {
+  '0':'11110 10010 10010 10010 11110',
+  '1':'01100 00100 00100 00100 01110',
+  '2':'11110 00010 01110 10000 11110',
+  '3':'11110 00010 01110 00010 11110',
+  '4':'10010 10010 11110 00010 00010',
+  '5':'11110 10000 11110 00010 11110',
+  '6':'11110 10000 11110 10010 11110',
+  '7':'11110 00010 00110 01000 10000',
+  '8':'11110 10010 11110 10010 11110',
+  '9':'11110 10010 11110 00010 11110',
+  ':':'00000 01100 00000 01100 00000',
+  ' ':'00000 00000 00000 00000 00000',
+  'a':'01110 10010 11110 10010 10110',
+  'b':'11100 10010 11100 10010 11100',
+  'c':'01110 10000 10000 10000 01110',
+  'd':'11100 10010 10010 10010 11100',
+  'e':'11110 10000 11100 10000 11110',
+  'f':'11110 10000 11100 10000 10000',
+  'g':'01110 10000 10110 10010 01110',
+  'h':'10010 10010 11110 10010 10010',
+  'i':'11100 01000 01000 01000 11100',
+  'j':'00110 00010 00010 10010 01100',
+  'k':'10010 10100 11000 10100 10010',
+  'l':'10000 10000 10000 10000 11110',
+  'm':'10010 11110 10110 10010 10010',
+  'n':'10010 11010 10110 10010 10010',
+  'o':'01110 10010 10010 10010 01110',
+  'p':'11100 10010 11100 10000 10000',
+  'r':'11100 10010 11100 10100 10010',
+  's':'01110 10000 01100 00010 11100',
+  't':'11110 00100 00100 00100 00100',
+  'u':'10010 10010 10010 10010 01110',
+  'v':'10010 10010 10010 01100 01000',
+  'x':'10010 10010 01100 10010 10010',
+  'y':'10010 10010 01110 00010 11100',
+  'z':'11110 00100 01000 10000 11110',
+  'A':'01100 10010 11110 10010 10010',
+  'B':'11100 10010 11100 10010 11100',
+  'I':'11100 01000 01000 01000 11100',
+  'M':'10010 11110 10010 10010 10010',
+  'H':'10010 10010 11110 10010 10010',
+  '.':'00000 00000 00000 01100 01100',
+  '+':'00000 00100 01110 00100 00000',
+  '!':'00100 00100 00100 00000 00100',
+};
+
+function drawPixelText(str, x, y, col) {
+  let cx2 = x;
+  for (const ch of str) {
+    const pat = PIXEL_FONT[ch] || PIXEL_FONT[' '];
+    const rows = pat.split(' ');
+    rows.forEach((row, ry) => {
+      [...row].forEach((bit, rx) => {
+        if (bit === '1') vp(cx2 + rx, y + ry, col);
+      });
+    });
+    cx2 += 6;
+  }
+}
+
+function drawInventoryIcon(x, y, type) {
+  if (type === 'wood') {
+    rect(x, y+2, 12, 4, '#A06030'); rect(x+1,y,10,2,'#C08040');
+    rect(x+3, y+1, 2, 6, '#804020');
+  } else if (type === 'mineral') {
+    rect(x+1,y+1,10,9,'#9898B0'); rect(x+2,y,8,4,'#C0C0D0');
+    vp(x+3,y+1,'#E0E0F0'); rect(x+1,y+9,10,2,'#686878');
+  } else if (type === 'berry') {
+    rect(x+1,y+3,5,6,'#D03040'); vp(x+3,y+1,'#48A848'); vp(x+3,y+2,'#48A848');
+    vp(x+2,y+3,'#F05060'); rect(x+7,y+5,5,5,'#E04050');
+    vp(x+8,y+4,'#48A848'); vp(x+8,y+3,'#48A848'); vp(x+8,y+5,'#F06070');
+  } else if (type === 'herb') {
+    vline(x+5,y+2,9,'#3A9040'); rect(x+1,y+4,6,4,'#4AA850');
+    rect(x+6,y+2,5,4,'#60C060'); vp(x+5,y+1,'#78D070');
+  }
+}
+
+function drawToolIcon(x, y, type, active) {
+  const c1 = active ? '#5030A0' : '#7060A0';
+  const c2 = active ? '#8060C0' : '#A090C0';
+  if (type === 'pickaxe') {
+    rect(x+14,y+2,8,6,c1); rect(x+16,y,4,4,c2);
+    rect(x+10,y+7,5,5,c1); rect(x+11,y+8,3,3,c2);
+    rect(x+2,y+15,12,5,c1); rect(x+3,y+16,10,3,'#C8A050');
+    hline(x+2,y+15,12,c2);
+    for(let i=0;i<5;i++){vp(x+6-i,y+12+i,c1);vp(x+7-i,y+12+i,c2);}
+  } else if (type === 'magnify') {
+    for(let my=0;my<14;my++) for(let mx=0;mx<14;mx++){
+      const d=Math.sqrt((mx-7)*(mx-7)+(my-7)*(my-7));
+      if(d>5&&d<7){rect(x+mx,y+my,1,1,c1);}
+      else if(d<5){rect(x+mx,y+my,1,1,(mx<4&&my<4)?'rgba(180,220,255,0.8)':'rgba(160,210,255,0.4)');}
+    }
+    for(let i=0;i<8;i++){vp(x+12+i,y+12+i,c1);vp(x+13+i,y+12+i,c2);}
+  } else if (type === 'basket') {
+    rect(x+2,y+8,22,16,'#C89050'); rect(x+4,y+6,18,4,'#E0A860');
+    rect(x+3,y+8,1,16,'#A07030'); rect(x+22,y+8,1,16,'#A07030');
+    for(let bx2=x+4;bx2<x+22;bx2+=4){vline(bx2,y+8,16,'#A07030');}
+    for(let by2=y+10;by2<y+24;by2+=4){hline(x+2,by2,22,'rgba(255,200,100,0.3)');}
+    rect(x+6,y+4,14,4,'#8B6040'); rect(x+2,y+24,22,2,'#A07030');
+  } else if (type === 'book') {
+    rect(x+2,y+2,22,24,c1); rect(x+4,y+2,18,24,c2);
+    rect(x+2,y+2,3,24,'#A080D0'); hline(x+2,y+2,22,c2); hline(x+2,y+25,22,c1);
+    for(let li=0;li<4;li++){hline(x+6,y+7+li*5,14,'rgba(255,255,255,0.5)');}
+    vp(x+4,y+3,'rgba(255,255,255,0.6)');
+  }
+}
+
+// ─────────────────────────────────────────────
+//  COLLISION
+// ─────────────────────────────────────────────
+const WALLS = [
+  // house body
+  { x: HOUSE_X - 22, y: HOUSE_Y + 20, w: HOUSE_W + 22, h: HOUSE_H },
+  // divider
+  { x: WORLD_W, y: 0, w: DIVIDER + INT_W, h: CH },
+];
+
+// Door area: x=160-200, y=155-205 (in front of door)
+const DOOR_X = 170, DOOR_Y = 165, DOOR_W = 30, DOOR_H = 40;
+
+function isInWater(px2, py) {
+  const cx2 = px2 + 16, cy = py + 42;
+  return inLake(cx2, cy);
+}
+
+function isAtDoor(px2, py) {
+  const cx2 = px2 + 16, cy = py + 24;
+  return cx2 >= DOOR_X && cx2 <= DOOR_X + DOOR_W && cy >= DOOR_Y && cy <= DOOR_Y + DOOR_H;
+}
+
+function isInWall(px2, py) {
+  const cx2 = px2 + 16, cy = py + 48;
+  // Allow door passage
+  if (isAtDoor(px2, py)) return false;
+  for (const w of WALLS) {
+    if (cx2 >= w.x && cx2 <= w.x + w.w && cy >= w.y && cy <= w.y + w.h) return true;
+  }
+  return false;
+}
+
+// ─────────────────────────────────────────────
+//  PLAYER STATE
+// ─────────────────────────────────────────────
+let playerX = 195, playerY = 300;
+let playerDir = 1;
+let playerAnim = 0;
+let corgiX = playerX - 40, corgiY = playerY;
+let corgiDir = 1;
+let currentTool = 0;
+let notifMsg = '';
+let notifAlpha = 0;
+let tick2 = 0;
+let inHouse = false;
+let houseEntryY = 270;
+
+function showNotif(msg) { notifMsg = msg; notifAlpha = 3.5; }
+
+function interact() {
+  const px2 = playerX + 16, py = playerY + 24;
+  OBJECTS.forEach((o, i) => {
+    if (!objActive[i]) return;
+    const ox = o.x + 10, oy = o.y + 10;
+    const dist = Math.sqrt((px2-ox)*(px2-ox) + (py-oy)*(py-oy));
+    if (dist > 38) return;
+    if (o.t === 'rock' && currentTool === 0) {
+      objActive[i] = false; inv2.m += 2;
+      showNotif('+2 Mineraux !');
+    } else if (o.t === 'bush' && currentTool === 2) {
+      objActive[i] = false; inv2.b += 3;
+      showNotif('+3 Baies !');
+    } else if (o.t === 'plant' && currentTool === 2) {
+      objActive[i] = false; inv2.h += 1;
+      showNotif('+1 Herbe !');
+    } else if (currentTool === 1) {
+      const names = {rock:'Roche minerale',bush:'Buisson a baies',plant:'Plante medicinale',tree:'Grand chene'};
+      showNotif(names[o.t] || '...');
+    } else if (currentTool === 3) {
+      showNotif('...');
+    } else {
+      showNotif('Mauvais outil !');
+    }
+  });
+  
+  // House transition - outside to inside
+  if (!inHouse && isAtDoor(playerX, playerY)) {
+    inHouse = true;
+    const FLOOR_Y = Math.floor(CH * 0.45);
+    playerX = INT_X + 10;
+    playerY = FLOOR_Y - 80;
+    showNotif('Vous entre dans la maison');
+  }
+  // House transition - inside to outside
+  else if (inHouse && playerX < INT_X + 20) {
+    inHouse = false;
+    playerX = 195;
+    playerY = houseEntryY;
+    showNotif('Vous sortez de la maison');
+  }
+  
+  // Interior interactions
+  if (inHouse) {
+    const FLOOR_Y = Math.floor(CH * 0.45);
+    // Bed interaction (around BX, BY)
+    const bedX = INT_X + 20, bedY = 18;
+    const bedDist = Math.sqrt((px2 - (bedX + 45)) * (px2 - (bedX + 45)) + (py - (bedY + 30)) * (py - (bedY + 30)));
+    if (bedDist < 30) {
+      showNotif('Lit - Appuyez sur 1 pour dormir');
+    }
+    
+    // Food interaction on desk (around DX + 30, DY - 5)
+    const deskX = INT_X + 130;
+    const deskY = FLOOR_Y - 50;
+    const foodDist = Math.sqrt((px2 - (deskX + 30)) * (px2 - (deskX + 30)) + (py - (deskY - 5)) * (py - (deskY - 5)));
+    if (foodDist < 25) {
+      showNotif('Nourriture - Appuyez sur 1 pour manger');
+    }
+  }
+}
+
+// ─────────────────────────────────────────────
+//  INPUT
+// ─────────────────────────────────────────────
+const keys2 = {};
+document.addEventListener('keydown', e => {
+  keys2[e.key] = true;
+  if (e.key === ' ') { interact(); e.preventDefault(); }
+  if (e.key === '1') {
+    if (inHouse) {
+      const FLOOR_Y = Math.floor(CH * 0.45);
+      const px2 = playerX + 16, py = playerY + 24;
+      // Bed interaction
+      const bedX = INT_X + 20, bedY = 18;
+      const bedDist = Math.sqrt((px2 - (bedX + 45)) * (px2 - (bedX + 45)) + (py - (bedY + 30)) * (py - (bedY + 30)));
+      if (bedDist < 30) {
+        showNotif('Vous vous reposez... (dorsi)');
+        playerAnim = -30;
+        return;
+      }
+      // Food interaction
+      const deskX = INT_X + 130;
+      const deskY = FLOOR_Y - 50;
+      const foodDist = Math.sqrt((px2 - (deskX + 30)) * (px2 - (deskX + 30)) + (py - (deskY - 5)) * (py - (deskY - 5)));
+      if (foodDist < 25) {
+        showNotif('Vous mangez la nourriture (+10 vie)');
+        inv2.b += 2;
+        return;
+      }
+    }
+    currentTool = 0;
+  }
+  if (e.key === '2') currentTool = 1;
+  if (e.key === '3') currentTool = 2;
+  if (e.key === '4') currentTool = 3;
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys2[e.key] = false; });
+
+// tool buttons click
+canvas.addEventListener('click', e => {
+  const rect2 = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect2.left) / rect2.width * CW;
+  const my = (e.clientY - rect2.top)  / rect2.height * CH;
+  for (let i = 0; i < 4; i++) {
+    const tx2 = WORLD_W - 216 + i * 54;
+    const ty  = CH - 66;
+    if (mx >= tx2 && mx <= tx2 + 50 && my >= ty && my <= ty + 58) {
+      currentTool = i;
+    }
+  }
+});
+
+// ─────────────────────────────────────────────
+//  GAME LOOP
+// ─────────────────────────────────────────────
+const SPEED = 2;
+
+function update() {
+  let dx = 0, dy = 0;
+  if (keys2['ArrowLeft']  || keys2['q'] || keys2['Q']) { dx -= SPEED; playerDir = -1; }
+  if (keys2['ArrowRight'] || keys2['d'] || keys2['D']) { dx += SPEED; playerDir =  1; }
+  if (keys2['ArrowUp']    || keys2['z'] || keys2['Z']) dy -= SPEED;
+  if (keys2['ArrowDown']  || keys2['s'] || keys2['S']) dy += SPEED;
+
+  const moving = dx !== 0 || dy !== 0;
+  if (moving) playerAnim++;
+
+  const nx = playerX + dx, ny = playerY + dy;
+  
+  if (inHouse) {
+    if (nx >= INT_X && nx <= CW - 32) playerX = nx;
+    if (ny >= 0 && ny <= CH - 50) playerY = ny;
+  } else {
+    if (!isInWall(nx, playerY) && !isInWater(nx, playerY) && nx >= 0 && nx <= WORLD_W - 32)
+      playerX = nx;
+    if (!isInWall(playerX, ny) && !isInWater(playerX, ny) && ny >= 0 && ny <= CH - 50)
+      playerY = ny;
+  }
+
+  // corgi follow
+  if (!inHouse) {
+    const cdx = playerX - 40 * corgiDir - corgiX;
+    const cdy = playerY + 10 - corgiY;
+    const cdist = Math.sqrt(cdx*cdx + cdy*cdy);
+    if (cdist > 6) {
+      corgiX += cdx * 0.06;
+      corgiY += cdy * 0.06;
+      corgiDir = cdx > 0 ? 1 : -1;
+    }
+  }
+
+  if (notifAlpha > 0) notifAlpha -= 0.03;
+  tick2++;
+}
+
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (!inHouse) {
+    drawGrass();
+    drawPath();
+    drawLake(tick2);
+    drawFence();
+    drawHouse();
+    drawObjects();
+  }
+  
+  if (!inHouse) {
+    drawDivider();
+  }
+  
+  drawInterior();
+  if (!inHouse) {
+    drawCorgi(Math.round(corgiX), Math.round(corgiY), corgiDir, tick2);
+  }
+  drawPlayer(Math.round(playerX), Math.round(playerY), playerDir, playerAnim, keys2['ArrowLeft']||keys2['ArrowRight']||keys2['ArrowUp']||keys2['ArrowDown']);
+  drawHUD();
+}
+
+function loop() {
+  update();
+  render();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
